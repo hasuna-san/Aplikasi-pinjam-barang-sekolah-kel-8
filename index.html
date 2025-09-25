@@ -1,0 +1,413 @@
+import React, { useState, useEffect } from 'react';
+
+// === MOCK DATA & API ===
+// Di aplikasi nyata, ini akan menjadi panggilan API ke backend Express Anda.
+const MOCK_API = {
+  login: async (username, password) => {
+    console.log(`Mencoba login dengan ${username}`);
+    return new Promise(resolve => setTimeout(() => {
+      if (username === 'admin' && password === 'admin123') {
+        resolve({ success: true, user: { id: 1, nama: 'Admin Sekolah', role: 'admin' }, token: 'fake-admin-token' });
+      } else if (username === 'guru' && password === 'guru123') {
+        resolve({ success: true, user: { id: 10, nama: 'Budi Guru', role: 'guru' }, token: 'fake-guru-token' });
+      } else if (username === 'siswa' && password === 'siswa123') {
+        resolve({ success: true, user: { id: 101, nama: 'Ani Siswa', role: 'siswa' }, token: 'fake-siswa-token' });
+      } else {
+        resolve({ success: false, message: 'Username atau password salah.' });
+      }
+    }, 500));
+  },
+  getInventory: async () => {
+    return new Promise(resolve => setTimeout(() => resolve([
+      { id: 1, kode_barang: 'LP001', nama_barang: 'Laptop Dell Latitude', status: 'tersedia' },
+      { id: 2, kode_barang: 'PRJ01', nama_barang: 'Proyektor Epson', status: 'dipinjam' },
+      { id: 3, kode_barang: 'MIC03', nama_barang: 'Microphone Wireless', status: 'tersedia' },
+      { id: 4, kode_barang: 'CAM02', nama_barang: 'Kamera DSLR Canon', status: 'tersedia' },
+    ]), 300));
+  },
+  getHistory: async () => {
+    return new Promise(resolve => setTimeout(() => resolve([
+        { id: 1, nama_barang: 'Proyektor Epson', peminjam: 'Ani Siswa', tgl_pinjam: '2025-09-01', tgl_kembali: '2025-09-03', status: 'kembali' },
+        { id: 2, nama_barang: 'Laptop Dell Latitude', peminjam: 'Budi Guru', tgl_pinjam: '2025-09-02', tgl_kembali: null, status: 'dipinjam' },
+      ]), 300));
+  },
+  getStats: async () => {
+    return new Promise(resolve => setTimeout(() => resolve({
+      totalBarang: 15,
+      barangDipinjam: 4,
+      barangTersedia: 11,
+      totalPeminjamanBulanIni: 25,
+    }), 300));
+  }
+};
+
+// === Komponen Ikon (SVG) ===
+const Icon = ({ path, className = "w-6 h-6" }) => (
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className={className}>
+    <path fillRule="evenodd" d={path} clipRule="evenodd" />
+  </svg>
+);
+
+const ICONS = {
+  dashboard: "M10.75 1.75a.75.75 0 00-1.5 0v2.5h-2.5a.75.75 0 000 1.5h2.5v2.5a.75.75 0 001.5 0v-2.5h2.5a.75.75 0 000-1.5h-2.5v-2.5zM6.25 5a.75.75 0 00-1.5 0v2.5H2.25a.75.75 0 000 1.5h2.5v2.5a.75.75 0 001.5 0v-2.5h2.5a.75.75 0 000-1.5h-2.5V5zM12.25 10.75a.75.75 0 01.75-.75h2.5v-2.5a.75.75 0 011.5 0v2.5h2.5a.75.75 0 010 1.5h-2.5v2.5a.75.75 0 01-1.5 0v-2.5h-2.5a.75.75 0 01-.75-.75zM8.25 15.5a.75.75 0 00-1.5 0v2.5H4.25a.75.75 0 000 1.5h2.5v2.5a.75.75 0 001.5 0v-2.5h2.5a.75.75 0 000-1.5h-2.5v-2.5z",
+  inventory: "M3.375 4.5C2.339 4.5 1.5 5.34 1.5 6.375V17.625c0 1.036.84 1.875 1.875 1.875h17.25c1.035 0 1.875-.84 1.875-1.875V6.375c0-1.036-.84-1.875-1.875-1.875H3.375zM9 6.75h6.75a.75.75 0 010 1.5H9a.75.75 0 010-1.5zM6.75 9.75a.75.75 0 000 1.5h10.5a.75.75 0 000-1.5H6.75z",
+  borrow: "M16.88 9.12a.75.75 0 01.06 1.06l-4.25 4.25a.75.75 0 01-1.06 0l-2.25-2.25a.75.75 0 011.06-1.06l1.72 1.72 3.72-3.72a.75.75 0 011.06-.06zM4.75 8.25a.75.75 0 01.75-.75h10.5a.75.75 0 010 1.5H5.5a.75.75 0 01-.75-.75z",
+  history: "M11.25 4.53v5.92l4.42 2.37a.75.75 0 01-.63 1.36l-4.9-2.63a.75.75 0 01-.38-.66V4.53a.75.75 0 011.5 0zM12 2.25c5.385 0 9.75 4.365 9.75 9.75s-4.365 9.75-9.75 9.75S2.25 17.385 2.25 12 6.615 2.25 12 2.25z",
+  logout: "M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15M15.75 9l-3.75-3.75M15.75 9h-7.5m7.5 0l-3.75 3.75",
+};
+
+// === Komponen Utama Aplikasi ===
+function App() {
+  const [user, setUser] = useState(null);
+  const [page, setPage] = useState('dashboard'); // dashboard, inventory, borrow, history
+  const [loading, setLoading] = useState(false);
+  
+  // State untuk Halaman Login
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+    setError('');
+    const result = await MOCK_API.login(username, password);
+    if (result.success) {
+      setUser(result.user);
+      // Simpan token di localStorage pada aplikasi nyata
+    } else {
+      setError(result.message);
+    }
+    setLoading(false);
+  };
+  
+  const handleLogout = () => {
+    setUser(null);
+    setPage('dashboard');
+    setUsername('');
+    setPassword('');
+  };
+
+  if (!user) {
+    return <LoginPage 
+      username={username}
+      setUsername={setUsername}
+      password={password}
+      setPassword={setPassword}
+      handleLogin={handleLogin}
+      loading={loading}
+      error={error}
+    />;
+  }
+
+  return (
+    <div className="flex h-screen bg-gray-100 font-sans">
+      <Sidebar user={user} page={page} setPage={setPage} handleLogout={handleLogout} />
+      <MainContent page={page} user={user} />
+    </div>
+  );
+}
+
+// === Halaman Login ===
+function LoginPage({ username, setUsername, password, setPassword, handleLogin, loading, error }) {
+  return (
+    <div className="flex items-center justify-center min-h-screen bg-gray-50">
+      <div className="w-full max-w-md p-8 space-y-8 bg-white rounded-lg shadow-md">
+        <div className="text-center">
+            <h2 className="text-3xl font-extrabold text-gray-900">Sistem Peminjaman Barang</h2>
+            <p className="mt-2 text-sm text-gray-600">Login untuk melanjutkan</p>
+        </div>
+        <form className="mt-8 space-y-6" onSubmit={handleLogin}>
+          <div className="rounded-md shadow-sm -space-y-px">
+            <div>
+              <input 
+                id="username" name="username" type="text" required 
+                className="appearance-none rounded-none relative block w-full px-3 py-2 border border-gray-300 placeholder-gray-500 text-gray-900 rounded-t-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 focus:z-10 sm:text-sm"
+                placeholder="Username (admin/guru/siswa)"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+              />
+            </div>
+            <div>
+              <input 
+                id="password" name="password" type="password" required 
+                className="appearance-none rounded-none relative block w-full px-3 py-2 border border-gray-300 placeholder-gray-500 text-gray-900 rounded-b-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 focus:z-10 sm:text-sm" 
+                placeholder="Password (admin123/guru123/siswa123)"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </div>
+          </div>
+
+          {error && <p className="text-sm text-red-600 text-center">{error}</p>}
+          
+          <div>
+            <button 
+              type="submit" 
+              disabled={loading}
+              className="group relative w-full flex justify-center py-2 px-4 border border-transparent text-sm font-medium rounded-md text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 disabled:bg-indigo-300"
+            >
+              {loading ? 'Memproses...' : 'Login'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+// === Komponen Layout ===
+function Sidebar({ user, page, setPage, handleLogout }) {
+    const NavItem = ({ icon, label, pageName }) => (
+        <a
+            href="#"
+            onClick={() => setPage(pageName)}
+            className={`flex items-center px-4 py-2.5 text-sm font-medium rounded-lg transition-colors duration-200 ${
+                page === pageName ? 'bg-indigo-600 text-white' : 'text-gray-600 hover:bg-gray-200'
+            }`}
+        >
+            <Icon path={ICONS[icon]} className="w-5 h-5 mr-3" />
+            {label}
+        </a>
+    );
+
+    return (
+        <aside className="w-64 flex-shrink-0 bg-white border-r flex flex-col">
+            <div className="h-16 flex items-center justify-center px-4 border-b">
+                <h1 className="text-xl font-bold text-indigo-600">PinjamBarang</h1>
+            </div>
+            <nav className="flex-1 p-4 space-y-2">
+                <NavItem icon="dashboard" label="Dashboard" pageName="dashboard" />
+                {['admin', 'guru'].includes(user.role) && (
+                  <NavItem icon="inventory" label="Manajemen Inventaris" pageName="inventory" />
+                )}
+                <NavItem icon="borrow" label="Form Peminjaman" pageName="borrow" />
+                <NavItem icon="history" label="Riwayat Peminjaman" pageName="history" />
+            </nav>
+            <div className="p-4 border-t">
+                 <div className="mb-4">
+                    <p className="text-sm font-semibold text-gray-800">{user.nama}</p>
+                    <p className="text-xs text-gray-500 capitalize">{user.role}</p>
+                 </div>
+                <button
+                    onClick={handleLogout}
+                    className="w-full flex items-center justify-center px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg"
+                >
+                    <Icon path={ICONS.logout} className="w-5 h-5 mr-2"/>
+                    Logout
+                </button>
+            </div>
+        </aside>
+    );
+}
+
+function MainContent({ page, user }) {
+  const renderPage = () => {
+    switch (page) {
+      case 'dashboard':
+        return <DashboardPage />;
+      case 'inventory':
+        if (!['admin', 'guru'].includes(user.role)) return <NotAllowed />;
+        return <InventoryPage />;
+      case 'borrow':
+        return <BorrowPage />;
+      case 'history':
+        return <HistoryPage />;
+      default:
+        return <DashboardPage />;
+    }
+  };
+
+  return (
+    <main className="flex-1 p-6 md:p-8 overflow-y-auto">
+      {renderPage()}
+    </main>
+  );
+}
+
+function PageTitle({ title, subtitle }) {
+    return (
+        <div className="mb-6">
+            <h1 className="text-3xl font-bold text-gray-800">{title}</h1>
+            <p className="text-gray-500 mt-1">{subtitle}</p>
+        </div>
+    );
+}
+
+function NotAllowed() {
+    return (
+        <div>
+            <PageTitle title="Akses Ditolak" subtitle="Anda tidak memiliki hak untuk mengakses halaman ini." />
+        </div>
+    );
+}
+
+// === Halaman-Halaman Aplikasi ===
+function DashboardPage() {
+    const [stats, setStats] = useState(null);
+
+    useEffect(() => {
+        const fetchStats = async () => {
+            const data = await MOCK_API.getStats();
+            setStats(data);
+        };
+        fetchStats();
+    }, []);
+
+    const StatCard = ({ title, value, color }) => (
+        <div className={`p-6 bg-white rounded-lg shadow-md border-l-4 ${color}`}>
+            <h3 className="text-sm font-medium text-gray-500">{title}</h3>
+            <p className="mt-2 text-3xl font-bold text-gray-900">{value}</p>
+        </div>
+    );
+
+    return (
+        <div>
+            <PageTitle title="Dashboard" subtitle="Statistik dan ringkasan sistem peminjaman." />
+            { !stats ? (<p>Loading data...</p>) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                  <StatCard title="Total Barang" value={stats.totalBarang} color="border-blue-500" />
+                  <StatCard title="Barang Dipinjam" value={stats.barangDipinjam} color="border-yellow-500" />
+                  <StatCard title="Barang Tersedia" value={stats.barangTersedia} color="border-green-500" />
+                  <StatCard title="Total Peminjaman (Bulan Ini)" value={stats.totalPeminjamanBulanIni} color="border-purple-500" />
+              </div>
+            )}
+        </div>
+    );
+}
+
+function InventoryPage() {
+    const [inventory, setInventory] = useState([]);
+    useEffect(() => {
+        const fetchData = async () => {
+            const data = await MOCK_API.getInventory();
+            setInventory(data);
+        };
+        fetchData();
+    }, []);
+
+    return (
+        <div>
+            <PageTitle title="Manajemen Inventaris" subtitle="Tambah, edit, atau hapus data barang." />
+             <div className="bg-white p-6 rounded-lg shadow-md">
+                <div className="flex justify-between items-center mb-4">
+                    <h3 className="text-lg font-semibold">Daftar Barang</h3>
+                    <button className="px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700">Tambah Barang</button>
+                </div>
+                <div className="overflow-x-auto">
+                    <table className="min-w-full divide-y divide-gray-200">
+                        <thead className="bg-gray-50">
+                            <tr>
+                                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Kode</th>
+                                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Nama Barang</th>
+                                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
+                                <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody className="bg-white divide-y divide-gray-200">
+                            {inventory.map(item => (
+                                <tr key={item.id}>
+                                    <td className="px-6 py-4 whitespace-nowrap text-sm font-mono text-gray-500">{item.kode_barang}</td>
+                                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{item.nama_barang}</td>
+                                    <td className="px-6 py-4 whitespace-nowrap">
+                                        <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${
+                                            item.status === 'tersedia' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'
+                                        }`}>
+                                            {item.status}
+                                        </span>
+                                    </td>
+                                    <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium space-x-2">
+                                        <a href="#" className="text-indigo-600 hover:text-indigo-900">Edit</a>
+                                        <a href="#" className="text-red-600 hover:text-red-900">Hapus</a>
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+function BorrowPage() {
+    return (
+        <div>
+            <PageTitle title="Formulir Peminjaman" subtitle="Cari dan pinjam barang yang tersedia." />
+            <div className="bg-white p-6 rounded-lg shadow-md max-w-lg mx-auto">
+                <form className="space-y-4">
+                    <div>
+                        <label htmlFor="barang" className="block text-sm font-medium text-gray-700">Pilih Barang</label>
+                        <select id="barang" name="barang" className="mt-1 block w-full pl-3 pr-10 py-2 text-base border-gray-300 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm rounded-md">
+                            <option>Pilih barang yang tersedia...</option>
+                            <option>LP001 - Laptop Dell Latitude</option>
+                            <option>MIC03 - Microphone Wireless</option>
+                            <option>CAM02 - Kamera DSLR Canon</option>
+                        </select>
+                        <p className="mt-1 text-xs text-gray-500">Hanya barang dengan status 'tersedia' yang ditampilkan.</p>
+                    </div>
+                     <div>
+                        <label htmlFor="peminjam" className="block text-sm font-medium text-gray-700">Nama Peminjam</label>
+                        <input type="text" name="peminjam" id="peminjam" value="Ani Siswa (Otomatis dari login)" readOnly className="mt-1 block w-full shadow-sm sm:text-sm border-gray-300 rounded-md bg-gray-100"/>
+                    </div>
+                    <div>
+                        <button type="submit" className="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none">
+                            Ajukan Peminjaman
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    );
+}
+
+function HistoryPage() {
+    const [history, setHistory] = useState([]);
+    useEffect(() => {
+        const fetchData = async () => {
+            const data = await MOCK_API.getHistory();
+            setHistory(data);
+        };
+        fetchData();
+    }, []);
+
+    return (
+        <div>
+            <PageTitle title="Riwayat Peminjaman" subtitle="Lihat semua catatan peminjaman dan pengembalian." />
+             <div className="bg-white p-6 rounded-lg shadow-md">
+                 <div className="overflow-x-auto">
+                    <table className="min-w-full divide-y divide-gray-200">
+                        <thead className="bg-gray-50">
+                            <tr>
+                                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Nama Barang</th>
+                                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Peminjam</th>
+                                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Tgl Pinjam</th>
+                                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Tgl Kembali</th>
+                                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody className="bg-white divide-y divide-gray-200">
+                            {history.map(item => (
+                                <tr key={item.id}>
+                                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{item.nama_barang}</td>
+                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{item.peminjam}</td>
+                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{item.tgl_pinjam}</td>
+                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{item.tgl_kembali || '-'}</td>
+                                    <td className="px-6 py-4 whitespace-nowrap">
+                                        <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${
+                                            item.status === 'kembali' ? 'bg-blue-100 text-blue-800' : 'bg-yellow-100 text-yellow-800'
+                                        }`}>
+                                            {item.status}
+                                        </span>
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+export default App;
